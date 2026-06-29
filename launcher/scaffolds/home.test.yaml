@@ -1,0 +1,4 @@
+home:
+  page renders:
+    - goto: /
+    - has: h1

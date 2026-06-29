@@ -22,12 +22,29 @@ That's a complete page. `div` / `h2` / `ul` are tags, `for ... do` is plain Scal
 - **Data, built in.** REST fetch and SSE streaming populate `$rest`; forms submit and redirect; all scope-tied and auto-cleaned on navigation.
 - **Batteries included.** i18n with per-language fallback, reactive title chains, scoped CSS, role/lang guards.
 
-## Status
+## Getting Started
 
-**Early design — no implementation yet.** The full feature surface is mapped end-to-end (tag DSL, `js.Dynamic` scope, re-execute reactivity, components, `$rest`/SSE, layouts, forms, titles, i18n, scoped CSS, routing, toolchain). Good stage to weigh in on the direction if it interests you.
+To run the development server for a project, run the `scalapage dev` command using the launcher script:
 
-- [docs/ReferenceGuide.md](./docs/ReferenceGuide.md) — what you'll write: features, syntax, UX
-- [docs/Architecture.md](./docs/Architecture.md) — how it'll work: compile pipeline, runtime, resolution
+```bash
+# From the repository root:
+./launcher/scalapage dev [options]
+```
+
+### Options:
+* `--root=DIR`: The project root directory containing pages and layouts (defaults to `.`).
+* `--port=PORT`: The port to serve on (defaults to `8000`).
+* `--api=URL`: A backend API URL to proxy requests to (optional).
+* `--static=DIR`: An extra static-assets directory to serve (optional).
+
+For example, to serve a project on port `8080` with a proxy to a backend API:
+```bash
+./launcher/scalapage dev --port=8080 --api=http://localhost:3000
+```
+
+Refer to the documentation for more details:
+- [docs/ReferenceGuide.md](./docs/ReferenceGuide.md) — end-user guide: features, syntax, and CLI usage.
+- [docs/Architecture.md](./docs/Architecture.md) — compiler and runtime design.
 
 ## License
 

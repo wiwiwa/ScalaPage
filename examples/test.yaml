@@ -1,0 +1,9 @@
+home page:
+  - goto: http://localhost:8089/
+    has: .card
+  - has:
+      h2: Ada
+not found:
+  - goto: http://localhost:8089/nope
+    has:
+      body: "no page at /nope"

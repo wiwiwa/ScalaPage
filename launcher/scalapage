@@ -1,0 +1,96 @@
+#!/usr/bin/env sh
+# scalapage launcher — downloads scala-cli's native launcher (no user cs/JVM required),
+# then delegates. Linux glibc + Alpine/musl + macOS. (Windows uses a .bat twin — TODO.)
+set -e
+
+CACHE_DIR="${SCALAPAGE_CACHE:-"$HOME/.scalapage/cache"}"
+SCALA_CLI_VERSION="latest"   # pin at impl time
+BASE="https://github.com/Virtuslab/scala-cli/releases/$SCALA_CLI_VERSION/download"
+# Co-located launcher project (this script ships next to project.scala + src/).
+# Portable symlink resolution (works on BSD/macOS without `readlink -f`).
+resolve_dir() {
+  local dir="$1" base=""
+  cd "$(dirname "$dir")" 2>/dev/null || return 1
+  dir="$(basename "$dir")"
+  while [ -L "$dir" ]; do
+    base="$(readlink "$dir")"
+    case "$base" in /*) cd "$(dirname "$base")"; dir="$(basename "$base")" ;; *) dir="$base" ;; esac
+  done
+  pwd -P
+}
+LAUNCHER_DIR="$(resolve_dir "$0")"
+
+die() { echo "scalapage: $*" >&2; exit 3; }
+
+detect_asset() {
+  os="$(uname -s)"; arch="$(uname -m)"
+  case "$os" in
+    Linux)
+      # Alpine/musl detection: musl ldso present OR ldd reports musl
+      if [ -n "$(ls /lib/ld-musl-*.so* 2>/dev/null)" ] || ldd --version 2>&1 | grep -qi musl; then
+        musl=1
+      else
+        musl=0
+      fi
+      [ "$arch" = "x86_64" ] && arch_flavor="linux-glibc"
+      [ "$arch" = "aarch64" ] && arch_flavor="linux-glibc"
+      { [ "$arch" = "x86_64" ] || [ "$arch" = "aarch64" ]; } || die "unsupported Linux arch: $arch"
+      if [ "$musl" = "1" ]; then
+        if [ "$arch" = "x86_64" ]; then echo "scala-cli-x86_64-pc-linux-static.gz|alpine-musl"
+        else echo "scala-cli-aarch64-pc-linux-static.gz|alpine-musl"; fi
+      else
+        if [ "$arch" = "x86_64" ]; then echo "scala-cli-x86_64-pc-linux.gz|linux-glibc"
+        else echo "scala-cli-aarch64-pc-linux.gz|linux-glibc"; fi
+      fi ;;
+    Darwin)
+      case "$arch" in
+        arm64|aarch64) echo "scala-cli-aarch64-apple-darwin.gz|macos-arm64" ;;
+        x86_64)        echo "scala-cli-x86_64-apple-darwin.gz|macos-x86_64" ;;
+        *) die "unsupported macOS arch: $arch" ;;
+      esac ;;
+    *) die "unsupported OS: $os (Windows: use the .bat twin)" ;;
+  esac
+}
+
+ensure_scala_cli() {
+  # 1. an explicit override wins
+  if [ -n "${SCALA_CLI:-}" ] && command -v "$SCALA_CLI" >/dev/null 2>&1; then
+    SCALA_CLI_BIN="$SCALA_CLI"; return 0
+  fi
+  # 2. already on PATH
+  if command -v scala-cli >/dev/null 2>&1; then
+    SCALA_CLI_BIN="$(command -v scala-cli)"; return 0
+  fi
+  # 3. the coursier-aux bootstrap binary, if present (no download)
+  if [ -x "$HOME/.local/share/coursier/bin/.scala-cli.aux" ]; then
+    SCALA_CLI_BIN="$HOME/.local/share/coursier/bin/.scala-cli.aux"; return 0
+  fi
+  # 4. previously downloaded into our cache
+  if [ -x "$CACHE_DIR/scala-cli" ]; then
+    SCALA_CLI_BIN="$CACHE_DIR/scala-cli"; return 0
+  fi
+  # 5. download scala-cli's native launcher into the cache
+  entry="$(detect_asset)"; asset="${entry%%|*}"; flavor="${entry##*|}"
+  url="$BASE/$asset"
+  mkdir -p "$CACHE_DIR"
+  echo "scalapage: downloading scala-cli ($flavor)..."
+  tmp="$CACHE_DIR/$asset"
+  if command -v curl >/dev/null 2>&1; then curl -fL "$url" -o "$tmp"
+  elif command -v wget >/dev/null 2>&1; then wget -q -O "$tmp" "$url"
+  else die "need curl or wget to bootstrap"; fi
+  gunzip -f "$tmp" || gzip -d "$tmp"   # .gz -> binary
+  mv "${tmp%.gz}" "$CACHE_DIR/scala-cli"; chmod +x "$CACHE_DIR/scala-cli"
+  SCALA_CLI_BIN="$CACHE_DIR/scala-cli"
+}
+
+case "${1:-}" in
+  --detect) detect_asset; exit 0 ;;   # print "<asset>|<flavor>" without downloading
+esac
+
+ensure_scala_cli
+# scala-cli then fetches a JVM (only if JAVA_HOME/PATH has none), scalac, the Scala.js linker.
+# Run the co-located launcher JVM project, forwarding the user's command + flags after `--`.
+# Export the resolved scala-cli binary + the repo root so the launcher can compile pages.
+export SCALA_CLI="$SCALA_CLI_BIN"
+export SCALAPAGE_HOME="$(cd "$LAUNCHER_DIR/.." && pwd)"
+exec "$SCALA_CLI_BIN" run "$LAUNCHER_DIR" -- "$@"
